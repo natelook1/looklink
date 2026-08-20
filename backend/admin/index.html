@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LookLinks</title>
+<link rel="icon" href="/_looklinks-logo.png">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --border: #262b36; --text: #e6e9ef;
+    --muted: #8b93a3; --accent: #5b8cff; --danger: #ff5b6c; --ok: #3ecf8e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg); color: var(--text); padding: 2rem 1rem;
+  }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  p.sub { color: var(--muted); margin-top: 0; margin-bottom: 1.5rem; font-size: .9rem; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.25rem; margin-bottom: 1.5rem;
+  }
+  label { display: block; font-size: .8rem; color: var(--muted); margin: 1.1rem 0 .3rem; }
+  label:first-child { margin-top: 0; }
+  input, select {
+    width: 100%; padding: .55rem .6rem; background: #10131a; border: 1px solid var(--border);
+    color: var(--text); border-radius: 6px; font-size: .9rem;
+  }
+  .row { display: flex; gap: .75rem; }
+  .row > div { flex: 1; }
+  .checkbox-row {
+    display: flex; align-items: center; gap: .55rem; margin: 1.1rem 0 0; font-size: .85rem;
+    color: var(--text); cursor: pointer; line-height: 1.3;
+  }
+  .checkbox-row input { width: auto; flex-shrink: 0; }
+  .checkbox-row + .hint { margin-top: .35rem; }
+  button {
+    margin-top: 1rem; padding: .6rem 1rem; background: var(--accent); color: white;
+    border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: .9rem;
+  }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  button.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .link-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: .75rem 1rem;
+    margin-bottom: .6rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  }
+  .link-item .meta { min-width: 0; }
+  .link-item a { color: var(--accent); text-decoration: none; font-weight: 600; word-break: break-all; }
+  .link-item a:hover { text-decoration: underline; }
+  .link-item .sub { color: var(--muted); font-size: .78rem; margin-top: .2rem; }
+  .badge {
+    font-size: .68rem; text-transform: uppercase; letter-spacing: .04em;
+    padding: .15rem .4rem; border-radius: 4px; background: #232838; color: var(--muted); margin-right: .4rem;
+  }
+  .countdown { font-variant-numeric: tabular-nums; }
+  .countdown.soon { color: var(--danger); }
+  .actions { display: flex; gap: .4rem; flex-shrink: 0; }
+  .actions button { margin-top: 0; padding: .4rem .6rem; font-size: .78rem; }
+  #gate { max-width: 320px; margin: 4rem auto; text-align: center; }
+  #gate input { margin-bottom: .75rem; }
+  #err { color: var(--danger); font-size: .85rem; min-height: 1.2em; margin-top: .5rem; }
+  #empty { color: var(--muted); font-size: .85rem; text-align: center; padding: 1rem 0; }
+  .log-panel {
+    background: #10131a; border: 1px solid var(--border); border-radius: 8px;
+    padding: .5rem .75rem; margin: -.35rem 0 .6rem; font-size: .78rem; color: var(--muted);
+    max-height: 200px; overflow-y: auto;
+  }
+  .log-row { display: flex; gap: .75rem; padding: .2rem 0; border-bottom: 1px solid #1c202a; }
+  .log-row:last-child { border-bottom: none; }
+  .log-row span:first-child { flex-shrink: 0; color: var(--text); }
+  .log-row span:nth-child(2) { flex-shrink: 0; }
+  .log-row .ua { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { color: var(--muted); font-size: .72rem; margin: .35rem 0 .5rem; line-height: 1.4; }
+  input + .hint, select + .hint { margin-top: -.35rem; }
+  .tip {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    width: 15px; height: 15px; border-radius: 50%; background: #232838; color: var(--muted);
+    font-size: .65rem; font-weight: 700; cursor: help; flex-shrink: 0; vertical-align: middle;
+  }
+  .tip:hover, .tip:focus { color: var(--text); background: #2c3342; outline: none; }
+  .tip::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%;
+    transform: translateX(-50%); width: max-content; max-width: 240px;
+    background: #10131a; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: .5rem .6rem; font-size: .72rem; font-weight: 400; line-height: 1.4; text-align: left;
+    opacity: 0; pointer-events: none; transition: opacity .1s ease; z-index: 20;
+    box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  }
+  .tip:hover::after, .tip:focus::after { opacity: 1; }
+  @media (max-width: 560px) {
+    .tip::after { max-width: 200px; }
+  }
+  .presets { display: flex; gap: .35rem; margin-top: .4rem; flex-wrap: wrap; }
+  .preset {
+    margin-top: 0; padding: .3rem .55rem; font-size: .75rem; font-weight: 500;
+    background: #1c212c; border: 1px solid var(--border); color: var(--muted); border-radius: 5px;
+  }
+  .preset:hover { color: var(--text); border-color: var(--accent); }
+  .logo { width: 40px; height: 40px; border-radius: 9px; flex-shrink: 0; }
+  #gate .logo { width: 56px; height: 56px; border-radius: 12px; margin-bottom: .75rem; }
+  .header { display: flex; align-items: center; gap: .75rem; margin-bottom: .25rem; }
+  .header h1, .header p.sub { margin: 0; }
+
+  @media (max-width: 560px) {
+    body { padding: 1rem .75rem; }
+    .panel { padding: 1rem; }
+    .row { flex-direction: column; gap: 0; }
+    .link-item { flex-direction: column; align-items: stretch; gap: .6rem; }
+    .actions { flex-wrap: wrap; }
+    .actions button { flex: 1; min-width: 4.5rem; }
+    .log-row { flex-direction: column; gap: .1rem; padding: .4rem 0; }
+    .log-row .ua { white-space: normal; word-break: break-all; }
+    button { min-height: 2.6rem; }
+    input, select { min-height: 2.6rem; }
+    .checkbox-row { align-items: flex-start; }
+    .checkbox-row input { width: 1.2rem; height: 1.2rem; margin-top: .05rem; }
+    .presets { gap: .4rem; }
+    .preset { flex: 1 1 auto; min-height: 2.2rem; text-align: center; }
+  }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <img class="logo" src="/_looklinks-logo.png" alt="LookLinks">
+  <h1>LookLinks</h1>
+  <p class="sub">Enter the admin API key to continue.</p>
+  <form id="gateForm" autocomplete="off">
+    <input id="keyInput" type="password" placeholder="API key" autocomplete="off">
+    <button id="keyGo" type="submit">Unlock</button>
+  </form>
+  <div id="err"></div>
+</div>
+
+<main id="app" style="display:none">
+  <div class="header">
+    <img class="logo" src="/_looklinks-logo.png" alt="LookLinks">
+    <div>
+      <h1>LookLinks
+        <span class="tip" tabindex="0" data-tip="Every link type logs hits (IP, user-agent, location). Proxy links are reverse-proxied through this app, so a countdown badge shows on the proxied page — only the top-level page load counts as a hit, not every asset it loads.">?</span>
+      </h1>
+      <p class="sub">Temporary, revocable links on <span id="domain">share.example.com</span>.</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <div>
+        <label>Type</label>
+        <select id="type">
+          <option value="proxy">Proxy an internal app (host:port)</option>
+          <option value="swarm">Proxy a Docker Swarm service</option>
+          <option value="redirect">Redirect to a URL</option>
+          <option value="file">Serve an uploaded file</option>
+        </select>
+      </div>
+      <div>
+        <label>Expires (minutes from creation)</label>
+        <input id="ttl" type="number" min="1" value="60">
+        <div class="presets" id="ttlPresets">
+          <button type="button" class="preset" data-target="ttl" data-mins="15">15m</button>
+          <button type="button" class="preset" data-target="ttl" data-mins="60">1h</button>
+          <button type="button" class="preset" data-target="ttl" data-mins="360">6h</button>
+          <button type="button" class="preset" data-target="ttl" data-mins="1440">1d</button>
+          <button type="button" class="preset" data-target="ttl" data-mins="10080">1w</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="targetField">
+      <label><span id="targetLabel">Target (host:port)</span>
+        <span class="tip" id="swarmHint" tabindex="0" style="display:none" data-tip="Port shown is read from the service's Traefik loadbalancer label, if it has one — double-check it's correct before sharing the link.">?</span>
+      </label>
+      <input id="target" placeholder="10.0.0.20:8080">
+      <select id="swarmTarget" style="display:none"></select>
+      <input id="fileInput" type="file" style="display:none">
+    </div>
+
+    <label id="pathModeRow" class="checkbox-row" style="display:none">
+      <input type="checkbox" id="pathMode">
+      Use a path (share.example.com/<span id="pathModePreview">slug</span>) instead of a subdomain
+      <span class="tip" id="pathModeHint" tabindex="0" data-tip="Links use their own subdomain (share-<slug>.example.com) by default — needed for apps that hardcode root-absolute asset/API paths and break under a path prefix (e.g. Proxmox). Check this to group links under share.example.com/<slug> instead.">?</span>
+    </label>
+
+    <div class="row">
+      <div>
+        <label>Label (optional)</label>
+        <input id="label" placeholder="for Alex">
+      </div>
+      <div>
+        <label>Custom slug (optional)</label>
+        <input id="slug" placeholder="random if blank">
+      </div>
+    </div>
+
+    <label>Max hits (optional)</label>
+    <input id="maxHits" type="number" min="1" placeholder="unlimited">
+
+    <label id="useTtlLabel">Also expire this many minutes after first open (optional)</label>
+    <input id="useTtl" type="number" min="1" placeholder="e.g. 10 — whichever deadline hits first wins">
+    <div class="presets" id="useTtlPresets">
+      <button type="button" class="preset" data-target="useTtl" data-mins="5">5m</button>
+      <button type="button" class="preset" data-target="useTtl" data-mins="15">15m</button>
+      <button type="button" class="preset" data-target="useTtl" data-mins="60">1h</button>
+      <button type="button" class="preset" data-target="useTtl" data-mins="clear">clear</button>
+    </div>
+
+    <button id="create">Create link</button>
+    <div id="createErr" style="color:var(--danger); font-size:.85rem; margin-top:.5rem;"></div>
+  </div>
+
+  <div id="list"></div>
+  <div id="empty" style="display:none">No active links.</div>
+</main>
+
+<script>
+let API_KEY = sessionStorage.getItem('looklinks_key') || '';
+
+const gate = document.getElementById('gate');
+const app = document.getElementById('app');
+const err = document.getElementById('err');
+
+async function tryUnlock(key) {
+  const res = await fetch('/api/links', { headers: { 'x-api-key': key } });
+  if (res.ok) {
+    API_KEY = key;
+    sessionStorage.setItem('looklinks_key', key);
+    gate.style.display = 'none';
+    app.style.display = 'block';
+    refresh();
+    return true;
+  }
+  return false;
+}
+
+document.getElementById('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = document.getElementById('keyInput').value.trim();
+  if (!key) return;
+  const ok = await tryUnlock(key);
+  err.textContent = ok ? '' : 'Invalid key.';
+});
+
+if (API_KEY) tryUnlock(API_KEY);
+
+const typeSel = document.getElementById('type');
+const targetLabel = document.getElementById('targetLabel');
+const targetInput = document.getElementById('target');
+const fileInput = document.getElementById('fileInput');
+const useTtlInput = document.getElementById('useTtl');
+const swarmTarget = document.getElementById('swarmTarget');
+const swarmHint = document.getElementById('swarmHint');
+const pathModeRow = document.getElementById('pathModeRow');
+const pathModeCheckbox = document.getElementById('pathMode');
+const pathModePreview = document.getElementById('pathModePreview');
+const slugInput = document.getElementById('slug');
+
+function updatePathModePreview() {
+  pathModePreview.textContent = slugInput.value.trim() || 'random-slug';
+}
+slugInput.addEventListener('input', updatePathModePreview);
+updatePathModePreview();
+
+let swarmServicesLoaded = false;
+async function loadSwarmServices() {
+  if (swarmServicesLoaded) return;
+  swarmTarget.innerHTML = '<option>Loading…</option>';
+  try {
+    const res = await fetch('/api/swarm-services', { headers: { 'x-api-key': API_KEY } });
+    const services = await res.json();
+    if (!res.ok) throw new Error(services.error || 'failed to list services');
+    swarmTarget.innerHTML = services.length
+      ? services.map(s => `<option value="${s.name}:${s.port || ''}">${s.name}${s.port ? ' : ' + s.port : ' (no port label — edit before creating)'}</option>`).join('')
+      : '<option value="">No services found on proxy_stable</option>';
+    swarmServicesLoaded = true;
+  } catch (e) {
+    swarmTarget.innerHTML = `<option value="">Failed to load services</option>`;
+  }
+}
+
+typeSel.addEventListener('change', () => {
+  const t = typeSel.value;
+  targetInput.style.display = 'none';
+  swarmTarget.style.display = 'none';
+  fileInput.style.display = 'none';
+  swarmHint.style.display = 'none';
+  pathModeRow.style.display = 'none';
+
+  if (t === 'proxy') {
+    targetLabel.textContent = 'Target (host:port)';
+    targetInput.placeholder = '10.0.0.20:8080';
+    targetInput.style.display = '';
+    pathModeRow.style.display = 'flex';
+  } else if (t === 'swarm') {
+    targetLabel.textContent = 'Swarm service';
+    swarmTarget.style.display = '';
+    swarmHint.style.display = 'inline-flex';
+    pathModeRow.style.display = 'flex';
+    loadSwarmServices();
+  } else if (t === 'redirect') {
+    targetLabel.textContent = 'Target URL';
+    targetInput.placeholder = 'https://example.com/whatever';
+    targetInput.style.display = '';
+    pathModeRow.style.display = 'flex';
+  } else {
+    // file links are always path-based — no subdomain option.
+    targetLabel.textContent = 'File';
+    fileInput.style.display = '';
+    pathModeCheckbox.checked = false;
+  }
+});
+
+document.querySelectorAll('.preset').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const input = document.getElementById(btn.dataset.target);
+    input.value = btn.dataset.mins === 'clear' ? '' : btn.dataset.mins;
+  });
+});
+
+document.getElementById('create').onclick = async () => {
+  const createErr = document.getElementById('createErr');
+  createErr.textContent = '';
+  const type = typeSel.value;
+  const ttlMinutes = parseInt(document.getElementById('ttl').value) || 60;
+  const label = document.getElementById('label').value.trim() || undefined;
+  const slug = document.getElementById('slug').value.trim() || undefined;
+  const maxHitsVal = document.getElementById('maxHits').value.trim();
+  const maxHits = maxHitsVal ? parseInt(maxHitsVal) : undefined;
+  const useTtlVal = useTtlInput.value.trim();
+  const useTtlMinutes = useTtlVal ? parseInt(useTtlVal) : undefined;
+
+  try {
+    let res;
+    if (type === 'file') {
+      const file = fileInput.files[0];
+      if (!file) { createErr.textContent = 'Pick a file first.'; return; }
+      const form = new FormData();
+      form.append('file', file);
+      if (label) form.append('label', label);
+      if (slug) form.append('slug', slug);
+      form.append('ttlMinutes', String(ttlMinutes));
+      if (maxHits) form.append('maxHits', String(maxHits));
+      if (useTtlMinutes) form.append('useTtlMinutes', String(useTtlMinutes));
+      res = await fetch('/api/links/upload', { method: 'POST', headers: { 'x-api-key': API_KEY }, body: form });
+    } else {
+      const target = type === 'swarm' ? swarmTarget.value.trim() : targetInput.value.trim();
+      if (!target) { createErr.textContent = 'Target is required.'; return; }
+      // Subdomain is the default for every non-file type; the checkbox opts
+      // OUT into path mode instead of opting in.
+      const subdomain = !pathModeCheckbox.checked;
+      res = await fetch('/api/links', {
+        method: 'POST',
+        headers: { 'x-api-key': API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, target, label, slug, ttlMinutes, maxHits, useTtlMinutes, subdomain }),
+      });
+    }
+    const data = await res.json();
+    if (!res.ok) { createErr.textContent = data.error || 'Failed to create link.'; return; }
+    document.getElementById('target').value = '';
+    document.getElementById('label').value = '';
+    document.getElementById('slug').value = '';
+    document.getElementById('maxHits').value = '';
+    useTtlInput.value = '';
+    fileInput.value = '';
+    pathModeCheckbox.checked = false;
+    updatePathModePreview();
+    refresh();
+  } catch (e) {
+    createErr.textContent = String(e);
+  }
+};
+
+function fmtCountdown(expiresAt) {
+  const ms = expiresAt - Date.now();
+  if (ms <= 0) return 'expired';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}h ${m}m left`;
+  if (m > 0) return `${m}m ${sec}s left`;
+  return `${sec}s left`;
+}
+
+let links = [];
+
+async function refresh() {
+  const res = await fetch('/api/links', { headers: { 'x-api-key': API_KEY } });
+  if (!res.ok) return;
+  links = await res.json();
+  render();
+}
+
+function render() {
+  const list = document.getElementById('list');
+  const empty = document.getElementById('empty');
+  list.innerHTML = '';
+  empty.style.display = links.length ? 'none' : 'block';
+
+  for (const link of links) {
+    const div = document.createElement('div');
+    div.className = 'link-item';
+    const soon = (link.expiresAt - Date.now()) < 5 * 60_000;
+    div.innerHTML = `
+      <div class="meta">
+        <a href="${link.url}" target="_blank" rel="noopener">${link.url}</a>
+        <div class="sub">
+          <span class="badge">${link.type}</span>
+          ${link.label ? link.label + ' · ' : ''}${link.type === 'file' ? (link.target || '') + ' · ' : ''}${link.hits} hit${link.hits === 1 ? '' : 's'}${link.maxHits ? ' / ' + link.maxHits : ''}
+          · <span class="countdown ${soon ? 'soon' : ''}" data-expires="${link.expiresAt}">${fmtCountdown(link.expiresAt)}</span>
+          ${link.useTtlMinutes && link.hits === 0 ? ` · also expires ${link.useTtlMinutes}m after first open` : ''}
+        </div>
+      </div>
+      <div class="actions">
+        <button class="secondary" data-log="${link.slug}">Log</button>
+        <button class="secondary" data-qr="${link.slug}">QR</button>
+        <button class="danger" data-revoke="${link.slug}">Revoke</button>
+      </div>
+    `;
+    list.appendChild(div);
+
+    const logPanel = document.createElement('div');
+    logPanel.className = 'log-panel';
+    logPanel.style.display = 'none';
+    logPanel.dataset.slug = link.slug;
+    list.appendChild(logPanel);
+  }
+
+  list.querySelectorAll('[data-revoke]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await fetch(`/api/links/${btn.dataset.revoke}`, { method: 'DELETE', headers: { 'x-api-key': API_KEY } });
+      refresh();
+    });
+  });
+  list.querySelectorAll('[data-qr]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      // Can't window.open() the API route directly — it's x-api-key gated
+      // and a plain navigation can't carry that header. Fetch it with the
+      // key instead and open the resulting blob.
+      const res = await fetch(`/api/links/${btn.dataset.qr}/qr`, { headers: { 'x-api-key': API_KEY } });
+      if (!res.ok) { alert('Failed to load QR code.'); return; }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank');
+    });
+  });
+  list.querySelectorAll('[data-log]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const slug = btn.dataset.log;
+      const panel = list.querySelector(`.log-panel[data-slug="${slug}"]`);
+      if (panel.style.display === 'block') { panel.style.display = 'none'; return; }
+      const res = await fetch(`/api/links/${slug}/log`, { headers: { 'x-api-key': API_KEY } });
+      const rows = await res.json();
+      panel.innerHTML = rows.length
+        ? rows.map(r => {
+            const loc = [r.city, r.region, r.country].filter(Boolean).join(', ');
+            return `<div class="log-row"><span>${new Date(r.accessed_at).toLocaleString()}</span><span>${r.ip || 'unknown'}${loc ? ' · ' + loc : ''}</span><span class="ua">${r.user_agent || ''}</span></div>`;
+          }).join('')
+        : '<div class="log-row" style="color:var(--muted)">No hits yet.</div>';
+      panel.style.display = 'block';
+    });
+  });
+}
+
+setInterval(() => {
+  document.querySelectorAll('.countdown').forEach((el) => {
+    const expiresAt = parseInt(el.dataset.expires);
+    el.textContent = fmtCountdown(expiresAt);
+  });
+}, 1000);
+
+setInterval(() => { if (API_KEY) refresh(); }, 15000);
+</script>
+</body>
+</html>

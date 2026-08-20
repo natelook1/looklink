@@ -1,0 +1,42 @@
+# Static routers for the LookLinks app itself. Deploy this once to your
+# Traefik file-provider directory (e.g. /etc/traefik/dynamic/) alongside any
+# other hand-maintained dynamic-config files.
+#
+# Per-link routers for subdomain-mode links (looklinks-sub-<slug>.yml) are
+# generated and removed at runtime by the LookLinks API itself — see
+# backend/src/subdomain-route.ts. Those files live in the same directory but
+# are NOT managed here; this file only covers the app's own fixed routes.
+#
+# Two routers because only /admin needs auth in front of it — the public
+# /<slug> links and /api/* must stay reachable without login, or every temp
+# link would require authentication, defeating the point of the tool.
+#
+# CHANGE ME throughout: share.example.com (your SHARE_DOMAIN), the
+# authentik-fwd@docker middleware (swap for whatever forward-auth/SSO your
+# reverse proxy uses, or remove the line entirely if /admin doesn't need
+# one), and the backend URL's IP/port (must match APP_HOST_IP/APP_HOST_PORT
+# in stack/looklinks.yml).
+
+http:
+  routers:
+    looklinks-admin-router:
+      rule: "Host(`share.example.com`) && PathPrefix(`/admin`)"
+      entryPoints: ["websecure"]
+      service: looklinks-svc
+      middlewares: ["authentik-fwd@docker"]
+      priority: 100
+
+    looklinks-router:
+      rule: "Host(`share.example.com`)"
+      entryPoints: ["websecure"]
+      service: looklinks-svc
+      priority: 1
+
+  services:
+    looklinks-svc:
+      loadBalancer:
+        servers:
+          # Traefik runs in its own container network namespace — 127.0.0.1
+          # here would mean "Traefik's own container," not the host. Must be
+          # the real LAN IP of the node LookLinks is pinned to.
+          - url: "http://10.0.0.10:3004"

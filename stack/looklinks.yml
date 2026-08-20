@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+
+  looklinks-api:
+    # Build on the manager node before deploying:
+    #   docker build -t looklinks-api:latest ./backend/
+    image: looklinks-api:latest
+    networks:
+      - proxy_stable
+    environment:
+      - PORT=3000
+      - DB_PATH=/data/looklinks.db
+      - UPLOAD_DIR=/data/uploads
+      - TRAEFIK_DYNAMIC_DIR=/traefik-dynamic
+      # CHANGE ME — the host LookLinks itself is served from.
+      - SHARE_DOMAIN=share.example.com
+      # CHANGE ME — subdomain-mode links live at share-<slug>.ROOT_DOMAIN, a
+      # single label under the bare root domain (covered by the same
+      # wildcard cert/routing every other service on the domain uses) rather
+      # than <slug>.SHARE_DOMAIN, which would need its own second-level
+      # wildcard cert and routing. See backend/src/subdomain-route.ts.
+      - ROOT_DOMAIN=example.com
+      - DEFAULT_TTL_MINUTES=60
+      - MAX_UPLOAD_BYTES=524288000
+      # Must match `published:` below — this is what subdomain-mode links'
+      # per-link Traefik router targets (backend/src/subdomain-route.ts).
+      # Deliberately NOT the same as PORT (3000, container-internal) — those
+      # are two different numbers on purpose (Docker's host-mode port
+      # publishing model).
+      - APP_HOST_PORT=3004
+      # CHANGE ME — the real LAN IP of the node this service runs on.
+      # Traefik's file provider needs a real host IP here, not 127.0.0.1 —
+      # see AGENTS.md's Common Mistakes section for why.
+      - APP_HOST_IP=10.0.0.10
+    ports:
+      - target: 3000
+        published: 3004
+        protocol: tcp
+        mode: host
+    secrets:
+      - looklinks_api_key
+    volumes:
+      - looklinks_data:/data
+      # Bind mount to the host's real Traefik dynamic-config directory —
+      # writing a file here is picked up by Traefik's file provider watch.
+      # Must run on the same host as Traefik (see placement constraint below).
+      # Used by subdomain-mode links only (backend/src/subdomain-route.ts) —
+      # path-prefix mode (the default) doesn't write here. If you don't run
+      # Traefik, remove this mount, remove ROOT_DOMAIN/APP_HOST_IP/
+      # APP_HOST_PORT above, and use path-prefix mode only.
+      - /etc/traefik/dynamic:/traefik-dynamic
+      # Read-only Docker socket access — lets the "swarm" link type list
+      # running services on proxy_stable for the admin UI's service picker.
+      # Only relevant if you run Docker Swarm; see backend/src/docker.ts.
+      # If you don't run Swarm, this mount and the "swarm" link type can be
+      # left in place harmlessly (the API call just fails gracefully) or
+      # removed along with the volume line.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          # CHANGE ME — the hostname of the manager node running Traefik.
+          - node.hostname == swarm-mgr-01
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=false"
+        # Routing is hand-maintained in traefik-dynamic/looklinks-app.yml
+        # (file provider), not Docker labels — this keeps the app's own
+        # route stable while per-link routes come and go from the same
+        # directory (subdomain mode only).
+
+networks:
+  proxy_stable:
+    external: true
+  default:
+    external: true
+    name: proxy_stable
+
+volumes:
+  looklinks_data:
+
+secrets:
+  looklinks_api_key:
+    external: true

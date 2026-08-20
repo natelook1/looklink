@@ -1,0 +1,18 @@
+node_modules/
+dist/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+data/
+
+# Internal agent reference — contains real domain/IP/infra details for this
+# specific deployment. Never sanitized, never committed.
+AGENTS.md
+
+# Original logo source file, duplicate of backend/admin/assets/logo.png
+/image.png
+
+# Local Claude Code harness settings
+.claude/
