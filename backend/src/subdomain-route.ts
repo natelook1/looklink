@@ -3,7 +3,7 @@ import path from 'path'
 import yaml from 'js-yaml'
 
 // Subdomain mode is the default for proxy/swarm/redirect links (file links
-// are always path-based — see AGENTS.md). Each subdomain-mode link gets its
+// are always path-based — see the README). Each subdomain-mode link gets its
 // own Traefik router pointed at the LookLinks container itself, NOT at the
 // target directly — same as path-prefix mode, just Host() instead of
 // PathPrefix() as the routing key. This keeps the countdown badge and
@@ -23,7 +23,8 @@ const ROOT_DOMAIN = process.env.ROOT_DOMAIN || 'example.com'
 const SUBDOMAIN_PREFIX = 'share-'
 // Same host IP the app's own static route uses (see
 // traefik-dynamic/looklinks-app.yml) — Traefik's file provider needs a real
-// host IP, not 127.0.0.1 (see AGENTS.md Common Mistakes).
+// host IP, not 127.0.0.1, since Traefik runs in its own container network
+// namespace where 127.0.0.1 means "Traefik's own container," not this host.
 const APP_HOST_IP = process.env.APP_HOST_IP || '10.0.0.10'
 // The Traefik router must target the *published host port* (see
 // stack/looklinks.yml's `published: 3004`), not this container's own

@@ -31,7 +31,8 @@ services:
       - APP_HOST_PORT=3004
       # CHANGE ME — the real LAN IP of the node this service runs on.
       # Traefik's file provider needs a real host IP here, not 127.0.0.1 —
-      # see AGENTS.md's Common Mistakes section for why.
+      # Traefik runs in its own container network namespace, so 127.0.0.1
+      # there means "Traefik's own container," not this host.
       - APP_HOST_IP=10.0.0.10
     ports:
       - target: 3000

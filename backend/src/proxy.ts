@@ -14,10 +14,9 @@ const HOP_BY_HOP = new Set([
 const SHARE_DOMAIN = process.env.SHARE_DOMAIN || 'share.example.com'
 
 // Ports that are conventionally HTTPS-only on internal admin UIs (Proxmox's
-// 8006 being the concrete case that prompted this — see swarm/AGENTS.md's
-// insecure-transport note for Traefik hitting the same nodes). Anything not
-// in this list defaults to plain http://, which covers the vast majority of
-// "point this at my dev server" targets this tool is built for.
+// 8006 being a common example). Anything not in this list defaults to plain
+// http://, which covers the vast majority of "point this at my dev server"
+// targets this tool is built for.
 const HTTPS_PORTS = new Set(['443', '8006', '8443'])
 
 function targetScheme(hostPort: string): 'http' | 'https' {

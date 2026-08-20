@@ -8,7 +8,7 @@ const SOCKET_PATH = process.env.DOCKER_SOCKET || '/var/run/docker.sock'
 const RELAY_NETWORK = process.env.SWARM_RELAY_NETWORK || 'proxy_stable'
 
 export interface SwarmServiceOption {
-  name: string          // full service DNS name, e.g. "arr-monitor_arr-monitor"
+  name: string          // full service DNS name, e.g. "mystack_myservice"
   port: number | null   // container-internal port, if discoverable from labels
 }
 
@@ -30,10 +30,10 @@ function dockerGet(path: string): Promise<any> {
   })
 }
 
-// Pulls the Traefik loadbalancer port label if present (same convention this
-// fleet already uses for Docker-label-routed services, e.g. Download Space
-// Monitor's traefik.http.services.arr-monitor.loadbalancer.server.port) so
-// the picker can suggest a port without you having to know it offhand.
+// Pulls the Traefik loadbalancer port label if present (the standard
+// convention for Docker-label-routed services, e.g.
+// traefik.http.services.myservice.loadbalancer.server.port) so the picker
+// can suggest a port without you having to know it offhand.
 function portFromLabels(labels: Record<string, string> | undefined): number | null {
   if (!labels) return null
   for (const [key, value] of Object.entries(labels)) {
