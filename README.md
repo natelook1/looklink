@@ -12,6 +12,8 @@ you already have Docker Swarm and Traefik set up the same way, and expects you t
 your own domain, IPs, and (optionally) SSO. See [Setup expectations](#setup-expectations)
 below before you try to run it.
 
+![The admin UI's link-creation form](backend/admin/assets/screenshot.png)
+
 ## What it does
 
 Every link has a TTL, an optional max-hit cap, and manual revoke. Every type except

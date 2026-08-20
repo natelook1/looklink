@@ -22,7 +22,13 @@ scp "backend/Dockerfile"                "${SERVER}:${REMOTE_TMP}/"
 scp "backend/package.json"              "${SERVER}:${REMOTE_TMP}/"
 scp "backend/tsconfig.json"             "${SERVER}:${REMOTE_TMP}/"
 scp "backend/src/*.ts"                  "${SERVER}:${REMOTE_TMP}/src/"
-scp -r "backend/admin"                  "${SERVER}:${REMOTE_TMP}/admin"
+# Trailing "/." on the source makes scp copy admin/'s *contents* into the
+# already-created remote admin/ dir, not nest a second admin/ folder inside
+# it (scp -r copies the source directory itself into an existing
+# destination directory rather than merging/overwriting it — this silently
+# left the container serving a stale index.html once before).
+ssh $SERVER "mkdir -p ${REMOTE_TMP}/admin"
+scp -r "backend/admin/."                "${SERVER}:${REMOTE_TMP}/admin/"
 scp "stack/looklinks.yml"               "${SERVER}:/tmp/looklinks.yml"
 ssh $SERVER "sudo mv /tmp/looklinks.yml ${REMOTE_STACK} && sudo chmod 664 ${REMOTE_STACK}"
 
