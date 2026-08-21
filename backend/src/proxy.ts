@@ -113,6 +113,16 @@ export async function proxyRequest(req: Request, prefix: string, link: LinkRow):
 
   const respHeaders = new Headers(upstream.headers)
   stripHopByHop(respHeaders)
+  // Set-Cookie from the proxied app would otherwise land scoped to this
+  // app's domain (share.example.com or a share-<slug> subdomain) instead
+  // of the target's real origin — confusing at best, and a real risk if the
+  // target's session cookie isn't HttpOnly (readable by any script running
+  // on this shared domain, including a future page on a different link).
+  // This is a "show off a WIP app" tool, not a session-preserving proxy;
+  // dropping cookies means the target app just won't remember a login
+  // across the proxy link, which is a much less surprising failure mode
+  // than a leaked/misscoped cookie.
+  respHeaders.delete('set-cookie')
 
   // redirect: 'manual' means 3xx responses pass through with their original
   // Location header intact — but that Location points at the target's own

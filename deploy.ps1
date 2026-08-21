@@ -6,6 +6,16 @@
 # stack files on that host), and $HEALTH_URL (your SHARE_DOMAIN). Assumes
 # passwordless/keyed SSH and passwordless sudo for moving files into
 # /opt and /etc/traefik on the remote host — adjust if your setup differs.
+#
+# Config files: this script deploys stack/looklinks.local.yml and
+# traefik-dynamic/looklinks-app.local.yml if they exist (gitignored —
+# your real domain/IP values live there), falling back to the tracked
+# stack/looklinks.yml / traefik-dynamic/looklinks-app.yml (sanitized
+# placeholder templates) otherwise. Deploying the tracked templates
+# directly to a real server will point Traefik/the app at
+# share.example.com/10.0.0.x and break everything — this happened once;
+# always keep your real values in the .local.yml copies, never edit the
+# tracked templates to put real values back in.
 
 $SERVER      = "administrator@swarm-manager.example.com"
 $REMOTE_TMP  = "/tmp/looklinks-api"
@@ -13,6 +23,11 @@ $REMOTE_STACK= "/opt/appdata/stacks/looklinks.yml"
 $SERVICE     = "looklinks_looklinks-api"
 $IMAGE       = "looklinks-api:latest"
 $HEALTH_URL  = "https://share.example.com/health"
+
+$StackFile   = if (Test-Path "stack/looklinks.local.yml") { "stack/looklinks.local.yml" } else { "stack/looklinks.yml" }
+$TraefikFile = if (Test-Path "traefik-dynamic/looklinks-app.local.yml") { "traefik-dynamic/looklinks-app.local.yml" } else { "traefik-dynamic/looklinks-app.yml" }
+Write-Host "Using stack file: $StackFile" -ForegroundColor DarkGray
+Write-Host "Using Traefik file: $TraefikFile" -ForegroundColor DarkGray
 
 Write-Host "`n[1/6] Clearing remote staging area..." -ForegroundColor Cyan
 ssh $SERVER "rm -rf $REMOTE_TMP && mkdir -p $REMOTE_TMP/src"
@@ -29,11 +44,11 @@ scp "backend/src/*.ts"                  "${SERVER}:${REMOTE_TMP}/src/"
 # left the container serving a stale index.html once before).
 ssh $SERVER "mkdir -p ${REMOTE_TMP}/admin"
 scp -r "backend/admin/."                "${SERVER}:${REMOTE_TMP}/admin/"
-scp "stack/looklinks.yml"               "${SERVER}:/tmp/looklinks.yml"
+scp $StackFile                          "${SERVER}:/tmp/looklinks.yml"
 ssh $SERVER "sudo mv /tmp/looklinks.yml ${REMOTE_STACK} && sudo chmod 664 ${REMOTE_STACK}"
 
 Write-Host "[3/6] Ensuring the app's static Traefik route is in place..." -ForegroundColor Cyan
-scp "traefik-dynamic/looklinks-app.yml" "${SERVER}:/tmp/looklinks-app.yml"
+scp $TraefikFile                        "${SERVER}:/tmp/looklinks-app.yml"
 ssh $SERVER "sudo mkdir -p /etc/traefik/dynamic && sudo mv /tmp/looklinks-app.yml /etc/traefik/dynamic/looklinks-app.yml"
 
 Write-Host "[4/6] Building Docker image on server..." -ForegroundColor Cyan

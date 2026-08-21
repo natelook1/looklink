@@ -1,3 +1,9 @@
+# TEMPLATE FILE — sanitized placeholder values (share.example.com,
+# 10.0.0.10, swarm-mgr-01) for the public repo. Copy this to
+# looklinks.local.yml, fill in your real domain/IP/hostname, and
+# deploy.ps1 will use that automatically (gitignored, never committed).
+# Deploying this file as-is will point your real Traefik/app at
+# placeholder values and break your deployment.
 version: '3.8'
 
 services:

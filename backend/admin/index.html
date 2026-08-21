@@ -217,6 +217,19 @@
 </main>
 
 <script>
+// Every value rendered below (link labels, targets, URLs, and especially
+// access-log fields like user-agent — all attacker-controllable, the log
+// fields by literally anyone who visits a public share link with a crafted
+// header, no API key needed) must go through this before landing in
+// innerHTML. Confirmed exploitable without it: a crafted User-Agent sat in
+// the access log and executed in this admin session the next time someone
+// opened the Log panel, exfiltrating API_KEY out of sessionStorage.
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}
+
 let API_KEY = sessionStorage.getItem('looklinks_key') || '';
 
 const gate = document.getElementById('gate');
@@ -404,20 +417,24 @@ function render() {
     const div = document.createElement('div');
     div.className = 'link-item';
     const soon = (link.expiresAt - Date.now()) < 5 * 60_000;
+    const safeUrl = escapeHtml(link.url);
+    const safeLabel = escapeHtml(link.label || '');
+    const safeTarget = escapeHtml(link.target || '');
+    const safeSlug = escapeHtml(link.slug);
     div.innerHTML = `
       <div class="meta">
-        <a href="${link.url}" target="_blank" rel="noopener">${link.url}</a>
+        <a href="${safeUrl}" target="_blank" rel="noopener">${safeUrl}</a>
         <div class="sub">
-          <span class="badge">${link.type}</span>
-          ${link.label ? link.label + ' · ' : ''}${link.type === 'file' ? (link.target || '') + ' · ' : ''}${link.hits} hit${link.hits === 1 ? '' : 's'}${link.maxHits ? ' / ' + link.maxHits : ''}
+          <span class="badge">${escapeHtml(link.type)}</span>
+          ${link.label ? safeLabel + ' · ' : ''}${link.type === 'file' ? safeTarget + ' · ' : ''}${link.hits} hit${link.hits === 1 ? '' : 's'}${link.maxHits ? ' / ' + link.maxHits : ''}
           · <span class="countdown ${soon ? 'soon' : ''}" data-expires="${link.expiresAt}">${fmtCountdown(link.expiresAt)}</span>
           ${link.useTtlMinutes && link.hits === 0 ? ` · also expires ${link.useTtlMinutes}m after first open` : ''}
         </div>
       </div>
       <div class="actions">
-        <button class="secondary" data-log="${link.slug}">Log</button>
-        <button class="secondary" data-qr="${link.slug}">QR</button>
-        <button class="danger" data-revoke="${link.slug}">Revoke</button>
+        <button class="secondary" data-log="${safeSlug}">Log</button>
+        <button class="secondary" data-qr="${safeSlug}">QR</button>
+        <button class="danger" data-revoke="${safeSlug}">Revoke</button>
       </div>
     `;
     list.appendChild(div);
@@ -457,7 +474,10 @@ function render() {
       panel.innerHTML = rows.length
         ? rows.map(r => {
             const loc = [r.city, r.region, r.country].filter(Boolean).join(', ');
-            return `<div class="log-row"><span>${new Date(r.accessed_at).toLocaleString()}</span><span>${r.ip || 'unknown'}${loc ? ' · ' + loc : ''}</span><span class="ua">${r.user_agent || ''}</span></div>`;
+            const when = escapeHtml(new Date(r.accessed_at).toLocaleString());
+            const ip = escapeHtml(r.ip || 'unknown') + (loc ? ' · ' + escapeHtml(loc) : '');
+            const ua = escapeHtml(r.user_agent || '');
+            return `<div class="log-row"><span>${when}</span><span>${ip}</span><span class="ua">${ua}</span></div>`;
           }).join('')
         : '<div class="log-row" style="color:var(--muted)">No hits yet.</div>';
       panel.style.display = 'block';

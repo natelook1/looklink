@@ -1,3 +1,9 @@
+# TEMPLATE FILE — sanitized placeholder values (share.example.com,
+# 10.0.0.10) for the public repo. Copy this to looklinks-app.local.yml,
+# fill in your real domain/IP, and deploy.ps1 will use that automatically
+# (gitignored, never committed). Deploying this file as-is will point
+# Traefik at placeholder values and break your deployment.
+#
 # Static routers for the LookLinks app itself. Deploy this once to your
 # Traefik file-provider directory (e.g. /etc/traefik/dynamic/) alongside any
 # other hand-maintained dynamic-config files.

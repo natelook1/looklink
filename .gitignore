@@ -16,3 +16,10 @@ AGENTS.md
 
 # Local Claude Code harness settings
 .claude/
+
+# Real-values deploy config for this specific deployment — deploy.ps1 reads
+# these, NOT the tracked stack/looklinks.yml and
+# traefik-dynamic/looklinks-app.yml (those are sanitized templates for the
+# public repo and will break production if actually deployed — this
+# happened once; see AGENTS.md's security review section / git history).
+*.local.yml

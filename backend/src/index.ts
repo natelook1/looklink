@@ -109,9 +109,23 @@ app.get('/_looklinks-logo.png', (c) => {
   })
 })
 
+// Constant-time comparison — a plain !== leaks how many leading characters
+// of a guessed key are correct via response timing, letting an attacker
+// recover the key byte-by-byte faster than brute-forcing the full keyspace.
+// Lengths must match before timingSafeEqual can run at all (it throws on
+// mismatched buffer lengths), so that check is a fast-path, not a shortcut
+// back into the same timing leak — an attacker only learns "right length or
+// not," not which bytes are correct.
+function safeKeyEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a)
+  const bufB = Buffer.from(b)
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
+
 function requireApiKey(c: any, next: any) {
-  const key = c.req.header('x-api-key')
-  if (!API_KEY || key !== API_KEY) return c.json({ error: 'Unauthorized' }, 401)
+  const key = c.req.header('x-api-key') || ''
+  if (!API_KEY || !safeKeyEqual(key, API_KEY)) return c.json({ error: 'Unauthorized' }, 401)
   return next()
 }
 
@@ -161,6 +175,18 @@ function validateSlug(slug: string): string | null {
   return null
 }
 
+// Deliberately narrow: this tool exists to proxy your own LAN (10.x,
+// 192.168.x, 172.16-31.x are all intentionally allowed — that's the whole
+// point), so a broad private-IP blocklist would break the feature. Only
+// blocks link-local addresses (169.254.0.0/16), which are never a
+// legitimate proxy target and specifically include the cloud
+// metadata-service IP (169.254.169.254 on AWS/GCP/Azure/DigitalOcean) that
+// would otherwise let a proxy link exfiltrate instance credentials if this
+// ever runs on cloud infrastructure rather than bare-metal.
+function isBlockedProxyHost(host: string): boolean {
+  return /^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)
+}
+
 app.get('/api/links', (c) => {
   const rows = db.prepare(`SELECT * FROM links WHERE revoked = 0 ORDER BY created_at DESC`).all() as LinkRow[]
   return c.json(rows.map(toPublic))
@@ -180,7 +206,7 @@ app.get('/api/swarm-services', async (c) => {
 
 app.post('/api/links', async (c) => {
   const body = await c.req.json()
-  const { type, target, label, ttlMinutes, useTtlMinutes, maxHits, slug: requestedSlug, subdomain } = body as {
+  let { type, target, label, ttlMinutes, useTtlMinutes, maxHits, slug: requestedSlug, subdomain } = body as {
     type: 'proxy' | 'swarm' | 'redirect'
     target: string
     label?: string
@@ -203,8 +229,30 @@ app.post('/api/links', async (c) => {
   if (type === 'swarm' && !/^[a-zA-Z0-9_.\-]+:\d+$/.test(target)) {
     return c.json({ error: 'swarm target must look like service-name:port' }, 400)
   }
+  if ((type === 'proxy' || type === 'swarm') && isBlockedProxyHost(target.split(':')[0])) {
+    return c.json({ error: 'this target is not allowed (cloud metadata / link-local addresses are blocked)' }, 400)
+  }
   if (type === 'redirect') {
-    try { new URL(target) } catch { return c.json({ error: 'redirect target must be a valid URL' }, 400) }
+    let parsedTarget: URL
+    try {
+      parsedTarget = new URL(target)
+    } catch {
+      return c.json({ error: 'redirect target must be a valid URL' }, 400)
+    }
+    // Reject javascript:/data:/file:/etc — new URL() happily parses those,
+    // and window.location.replace() on the resulting page will execute a
+    // javascript: URL instead of navigating. http(s) is the only scheme a
+    // "redirect to a URL" feature should ever need.
+    if (parsedTarget.protocol !== 'http:' && parsedTarget.protocol !== 'https:') {
+      return c.json({ error: 'redirect target must be an http:// or https:// URL' }, 400)
+    }
+    // Store the normalized/percent-encoded form, not the raw attacker
+    // string — .href can never contain a literal " or < that would let it
+    // break out of the HTML attribute it's later embedded in
+    // (interstitial.ts's <meta http-equiv="refresh" content="...url=...">).
+    // This was exploitable: a target of https://evil.com/?x="><script>...
+    // was stored and rendered verbatim, executing in the visitor's browser.
+    target = parsedTarget.href
   }
   if (useTtlMinutes != null && !(useTtlMinutes > 0)) {
     return c.json({ error: 'useTtlMinutes must be a positive number' }, 400)
@@ -380,9 +428,27 @@ async function resolveLink(c: any, link: LinkRow, prefix: string): Promise<Respo
     if (!fs.existsSync(filePath)) return c.text('File is gone.', 404)
     const buf = fs.readFileSync(filePath)
     const filename = (link.original_name || link.target).replace(/"/g, '')
+    // mime_type is whatever Content-Type the uploader's browser/client
+    // declared in the multipart request — fully attacker-controlled, not
+    // verified against the actual file bytes. Serving anything
+    // HTML/SVG/XML-shaped as `inline` lets the browser render (and execute
+    // script inside) an uploaded file on this domain — confirmed exploitable
+    // via a file uploaded with Content-Type: text/html. Only allow `inline`
+    // for a narrow allowlist of types that cannot carry executable content;
+    // everything else forces a download instead of rendering, regardless of
+    // what Content-Type was claimed at upload time.
+    const inlineSafeTypes = new Set([
+      'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/x-icon', 'image/bmp',
+      'audio/mpeg', 'audio/ogg', 'audio/wav',
+      'video/mp4', 'video/webm', 'video/ogg',
+      'text/plain',
+    ])
+    const mimeType = link.mime_type || 'application/octet-stream'
+    const disposition = inlineSafeTypes.has(mimeType) ? 'inline' : 'attachment'
     return c.body(new Uint8Array(buf), 200, {
-      'Content-Type': link.mime_type || 'application/octet-stream',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Type': mimeType,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
+      'X-Content-Type-Options': 'nosniff',
     })
   }
 

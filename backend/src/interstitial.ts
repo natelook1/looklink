@@ -15,11 +15,20 @@ export function redirectBadgePage(opts: {
 }): string {
   const { label, expiresAt, redirectUrl, delayMs = 300 } = opts
 
+  // Defense-in-depth: index.ts already validates scheme (http/https only)
+  // and stores the normalized/percent-encoded URL.href rather than the raw
+  // input, so redirectUrl shouldn't be able to contain a literal " or < by
+  // the time it gets here — but this is an HTML-attribute context, so
+  // escape it anyway rather than trust that invariant holds forever.
+  const safeUrl = redirectUrl.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch] as string))
+
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="${Math.max(1, Math.ceil(delayMs / 1000))};url=${redirectUrl}">
+<meta http-equiv="refresh" content="${Math.max(1, Math.ceil(delayMs / 1000))};url=${safeUrl}">
 <title>LookLinks</title>
 <link rel="icon" href="/_looklinks-logo.png">
 <style>body { margin: 0; background: #0f1115; }</style>
