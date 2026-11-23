@@ -8,6 +8,7 @@ import { customAlphabet } from 'nanoid'
 import QRCode from 'qrcode'
 import { db, LinkRow } from './db'
 import { startSweeper, revokeLink } from './sweep'
+import { startMetricsServer } from './metrics'
 import { lookupGeo } from './geoip'
 import { proxyRequest } from './proxy'
 import { redirectBadgePage } from './interstitial'
@@ -599,6 +600,7 @@ app.all('/:slug/*', async (c) => {
 })
 
 startSweeper()
+startMetricsServer()
 
 const server = serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`LookLinks API listening on :${info.port}`)
