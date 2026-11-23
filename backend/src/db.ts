@@ -51,6 +51,13 @@ try {
 } catch {
   // column already exists — fine
 }
+// Strict mode: for visitors behind corporate URL filters. Path mode only (one
+// stable, categorizable host), real 302s, no injected badge, no risky files.
+try {
+  db.exec(`ALTER TABLE links ADD COLUMN strict INTEGER NOT NULL DEFAULT 0`)
+} catch {
+  // column already exists — fine
+}
 
 export interface LinkRow {
   slug: string
@@ -68,4 +75,5 @@ export interface LinkRow {
   expires_at: number
   revoked: number
   subdomain: number
+  strict: number
 }

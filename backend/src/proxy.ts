@@ -148,7 +148,7 @@ export async function proxyRequest(req: Request, prefix: string, link: LinkRow):
   }
 
   const contentType = upstream.headers.get('content-type') || ''
-  if (contentType.includes('text/html')) {
+  if (contentType.includes('text/html') && !link.strict) {
     return rewriteHtml(upstream, respHeaders, link)
   }
 

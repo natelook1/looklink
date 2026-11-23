@@ -44,6 +44,28 @@ const RESERVED_SLUGS = new Set(['admin', 'api', 'health'])
 
 const app = new Hono()
 
+// Extensions that corporate DLP/malware filters routinely block outright.
+// Strict-mode file links refuse them up front instead of failing at the
+// visitor's proxy with an opaque block page.
+const STRICT_BLOCKED_EXT = new Set([
+  '.exe', '.msi', '.bat', '.cmd', '.com', '.scr', '.ps1', '.vbs', '.js', '.jar',
+  '.dll', '.apk', '.dmg', '.pkg', '.sh', '.hta', '.lnk', '.iso', '.img',
+  '.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.html', '.htm', '.svg',
+  '.docm', '.xlsm', '.pptm',
+])
+
+// Headers sent on every strict-mode response. No CSP on proxied pages,
+// since that would break whatever app is behind the link.
+function applyStrictHeaders(res: Response, opts: { csp?: boolean } = {}): Response {
+  const h = res.headers
+  h.set('Strict-Transport-Security', 'max-age=31536000')
+  h.set('X-Content-Type-Options', 'nosniff')
+  h.set('Referrer-Policy', 'no-referrer')
+  h.set('X-Robots-Tag', 'noindex, nofollow')
+  if (opts.csp) h.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
+  return res
+}
+
 // ============================================================
 // Middleware
 // ============================================================
@@ -159,6 +181,7 @@ function toPublic(link: LinkRow) {
     label: link.label,
     target: link.type === 'file' ? link.original_name : link.target,
     subdomain: !!link.subdomain,
+    strict: !!link.strict,
     url: linkUrl(link),
     hits: link.hits,
     maxHits: link.max_hits,
@@ -220,7 +243,7 @@ app.get('/api/grafana-dashboards', async (c) => {
 
 app.post('/api/links', async (c) => {
   const body = await c.req.json()
-  let { type, target, label, ttlMinutes, useTtlMinutes, maxHits, slug: requestedSlug, subdomain } = body as {
+  let { type, target, label, ttlMinutes, useTtlMinutes, maxHits, slug: requestedSlug, subdomain, strict } = body as {
     type: 'proxy' | 'swarm' | 'redirect' | 'grafana'
     target: string
     label?: string
@@ -229,6 +252,7 @@ app.post('/api/links', async (c) => {
     maxHits?: number
     slug?: string
     subdomain?: boolean
+    strict?: boolean
   }
 
   if (type !== 'proxy' && type !== 'swarm' && type !== 'redirect' && type !== 'grafana') {
@@ -282,7 +306,12 @@ app.post('/api/links', async (c) => {
   // instead"). Only an explicit `false` gets path-prefix mode; `??`, not
   // `||`, since `subdomain: false` must not fall through to the default.
   // Grafana links are always subdomain mode: Grafana's assets use absolute paths.
-  const useSubdomain = type === 'grafana' ? true : (subdomain ?? true)
+  // Strict mode forces path mode: share-<slug> hostnames are brand new to
+  // every URL filter and get blocked as newly-observed domains.
+  if (strict && type === 'grafana') {
+    return c.json({ error: 'grafana links need their own subdomain and cannot use strict mode' }, 400)
+  }
+  const useSubdomain = strict ? false : type === 'grafana' ? true : (subdomain ?? true)
 
   const slug = requestedSlug?.trim() || genSlug()
   const slugErr = validateSlug(slug)
@@ -307,9 +336,9 @@ app.post('/api/links', async (c) => {
   const expiresAt = now + ttl * 60_000
 
   db.prepare(`
-    INSERT INTO links (slug, type, label, target, hits, max_hits, created_at, ttl_minutes, use_ttl_minutes, expires_at, revoked, subdomain)
-    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?)
-  `).run(slug, type, label || null, target, maxHits || null, now, ttl, useTtlMinutes || null, expiresAt, useSubdomain ? 1 : 0)
+    INSERT INTO links (slug, type, label, target, hits, max_hits, created_at, ttl_minutes, use_ttl_minutes, expires_at, revoked, subdomain, strict)
+    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)
+  `).run(slug, type, label || null, target, maxHits || null, now, ttl, useTtlMinutes || null, expiresAt, useSubdomain ? 1 : 0, strict ? 1 : 0)
 
   const link = db.prepare(`SELECT * FROM links WHERE slug = ?`).get(slug) as LinkRow
 
@@ -326,6 +355,7 @@ app.post('/api/links/upload', async (c) => {
   const useTtlMinutesRaw = form.get('useTtlMinutes') as string | null
   const maxHitsRaw = form.get('maxHits') as string | null
   const requestedSlug = (form.get('slug') as string | null)?.trim()
+  const strict = form.get('strict') === 'true'
 
   if (!file) return c.json({ error: 'file is required' }, 400)
   if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: 'file too large' }, 413)
@@ -341,6 +371,9 @@ app.post('/api/links/upload', async (c) => {
   if (existing) return c.json({ error: 'slug already in use' }, 409)
 
   const ext = path.extname(file.name)
+  if (strict && STRICT_BLOCKED_EXT.has(ext.toLowerCase())) {
+    return c.json({ error: `strict mode refuses ${ext} files; corporate filters block them. Send a PDF/image/text instead, or turn strict off.` }, 400)
+  }
   const storedName = `${slug}${ext}`
   const buf = Buffer.from(await file.arrayBuffer())
   fs.writeFileSync(path.join(UPLOAD_DIR, storedName), buf)
@@ -351,9 +384,9 @@ app.post('/api/links/upload', async (c) => {
   const expiresAt = now + (ttlMinutes > 0 ? ttlMinutes : DEFAULT_TTL_MINUTES) * 60_000
 
   db.prepare(`
-    INSERT INTO links (slug, type, label, target, original_name, mime_type, size_bytes, hits, max_hits, created_at, ttl_minutes, use_ttl_minutes, expires_at, revoked)
-    VALUES (?, 'file', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0)
-  `).run(slug, label, storedName, file.name, file.type || 'application/octet-stream', file.size, maxHits, now, ttlMinutes > 0 ? ttlMinutes : DEFAULT_TTL_MINUTES, useTtlMinutes, expiresAt)
+    INSERT INTO links (slug, type, label, target, original_name, mime_type, size_bytes, hits, max_hits, created_at, ttl_minutes, use_ttl_minutes, expires_at, revoked, strict)
+    VALUES (?, 'file', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?)
+  `).run(slug, label, storedName, file.name, file.type || 'application/octet-stream', file.size, maxHits, now, ttlMinutes > 0 ? ttlMinutes : DEFAULT_TTL_MINUTES, useTtlMinutes, expiresAt, strict ? 1 : 0)
 
   const link = db.prepare(`SELECT * FROM links WHERE slug = ?`).get(slug) as LinkRow
   return c.json(toPublic(link), 201)
@@ -465,6 +498,12 @@ async function grafanaProxy(c: any, link: LinkRow): Promise<Response> {
 // all four link types uniformly; recordVisit() is called exactly once per
 // top-level visit regardless of which mode got us here.
 async function resolveLink(c: any, link: LinkRow, prefix: string): Promise<Response> {
+  if (!link.strict) return resolveLinkInner(c, link, prefix)
+  const res = await resolveLinkInner(c, link, prefix)
+  return applyStrictHeaders(res, { csp: link.type === 'file' })
+}
+
+async function resolveLinkInner(c: any, link: LinkRow, prefix: string): Promise<Response> {
   if (isProxyLike(link.type)) {
     recordVisit(c, link)
     return proxyRequest(c.req.raw, prefix, link)
@@ -478,6 +517,11 @@ async function resolveLink(c: any, link: LinkRow, prefix: string): Promise<Respo
     const url = shareUrlFor(link.target)
     if (!url) return c.text('This dashboard is no longer shared.', 404)
     return c.html(redirectBadgePage({ label: link.label, expiresAt: link.expires_at, redirectUrl: url }))
+  }
+
+  if (link.type === 'redirect' && link.strict) {
+    // Strict: a plain 302. Auto-forwarding JS pages are a phishing signal.
+    return new Response(null, { status: 302, headers: { Location: link.target, 'Cache-Control': 'no-store' } })
   }
 
   if (link.type === 'redirect') {
@@ -550,7 +594,8 @@ app.all('/:slug/*', async (c) => {
     recordVisit(c, link)
   }
 
-  return proxyRequest(c.req.raw, `/${slug}`, link)
+  const res = await proxyRequest(c.req.raw, `/${slug}`, link)
+  return link.strict ? applyStrictHeaders(res) : res
 })
 
 startSweeper()
