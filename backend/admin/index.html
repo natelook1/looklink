@@ -190,7 +190,7 @@
     <label id="strictRow" class="checkbox-row" style="display:flex">
       <input type="checkbox" id="strictMode">
       Strict mode (for locked-down corporate networks)
-      <span class="tip" tabindex="0" data-tip="For visitors behind corporate URL filters. Forces path mode on share.example.com (no new subdomain), real 302 redirects, no countdown badge injected, security headers, and refuses executables/archives/HTML files. Apps that hardcode root paths may break in path mode.">?</span>
+      <span class="tip" tabindex="0" data-tip="For visitors behind corporate URL filters. Forces path mode on share.example.com (no new subdomain), real 302 redirects, no countdown badge injected, security headers, refuses executables/archives/HTML files, and sends Grafana links straight to Grafana's public dashboard page. Apps that hardcode root paths may break in path mode.">?</span>
     </label>
 
     <div class="row">
@@ -341,8 +341,6 @@ typeSel.addEventListener('change', () => {
   fileInput.style.display = 'none';
   swarmHint.style.display = 'none';
   pathModeRow.style.display = 'none';
-  strictRow.style.display = t === 'grafana' ? 'none' : 'flex';
-  if (t === 'grafana') strictCheckbox.checked = false;
 
   if (t === 'proxy') {
     targetLabel.textContent = 'Target (host:port)';

@@ -306,12 +306,11 @@ app.post('/api/links', async (c) => {
   // admin UI's checkbox, which is framed as an opt-OUT ("use a path
   // instead"). Only an explicit `false` gets path-prefix mode; `??`, not
   // `||`, since `subdomain: false` must not fall through to the default.
-  // Grafana links are always subdomain mode: Grafana's assets use absolute paths.
+  // Grafana links are subdomain mode (Grafana's assets use absolute paths),
+  // except in strict mode, where they 302 straight to the public dashboard on
+  // the Grafana host: one stable host instead of a fresh share-<slug> name.
   // Strict mode forces path mode: share-<slug> hostnames are brand new to
   // every URL filter and get blocked as newly-observed domains.
-  if (strict && type === 'grafana') {
-    return c.json({ error: 'grafana links need their own subdomain and cannot use strict mode' }, 400)
-  }
   const useSubdomain = strict ? false : type === 'grafana' ? true : (subdomain ?? true)
 
   const slug = requestedSlug?.trim() || genSlug()
@@ -511,6 +510,12 @@ async function resolveLinkInner(c: any, link: LinkRow, prefix: string): Promise<
   }
 
   recordVisit(c, link)
+
+  if (link.type === 'grafana' && link.strict) {
+    const url = shareUrlFor(link.target)
+    if (!url) return c.text('This dashboard is no longer shared.', 404)
+    return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'no-store' } })
+  }
 
   if (link.type === 'grafana') {
     // Same badge-then-redirect page as "redirect", pointed at the live
