@@ -13,6 +13,7 @@ import { proxyRequest } from './proxy'
 import { redirectBadgePage } from './interstitial'
 import { listSwarmServices } from './docker'
 import { writeSubdomainRoute, subdomainHost, parseSubdomainSlug } from './subdomain-route'
+import { grafanaEnabled, listDashboards, dashboardTitle, ensureShare, shareUrlFor, DASHBOARD_UID_RE } from './grafana'
 
 // ============================================================
 // Config
@@ -204,10 +205,22 @@ app.get('/api/swarm-services', async (c) => {
   }
 })
 
+// Powers the "grafana" type's dashboard picker. 404 when the integration
+// isn't configured, so the admin UI can hide the option.
+app.get('/api/grafana-dashboards', async (c) => {
+  if (!grafanaEnabled()) return c.json({ error: 'Grafana sharing is not configured' }, 404)
+  try {
+    return c.json(await listDashboards())
+  } catch (err) {
+    console.error('[grafana] list failed:', err)
+    return c.json({ error: 'Could not reach Grafana' }, 502)
+  }
+})
+
 app.post('/api/links', async (c) => {
   const body = await c.req.json()
   let { type, target, label, ttlMinutes, useTtlMinutes, maxHits, slug: requestedSlug, subdomain } = body as {
-    type: 'proxy' | 'swarm' | 'redirect'
+    type: 'proxy' | 'swarm' | 'redirect' | 'grafana'
     target: string
     label?: string
     ttlMinutes?: number
@@ -217,8 +230,14 @@ app.post('/api/links', async (c) => {
     subdomain?: boolean
   }
 
-  if (type !== 'proxy' && type !== 'swarm' && type !== 'redirect') {
-    return c.json({ error: 'type must be "proxy", "swarm", or "redirect"' }, 400)
+  if (type !== 'proxy' && type !== 'swarm' && type !== 'redirect' && type !== 'grafana') {
+    return c.json({ error: 'type must be "proxy", "swarm", "redirect", or "grafana"' }, 400)
+  }
+  if (type === 'grafana') {
+    if (!grafanaEnabled()) return c.json({ error: 'Grafana sharing is not configured' }, 400)
+    if (typeof target !== 'string' || !DASHBOARD_UID_RE.test(target)) {
+      return c.json({ error: 'grafana target must be a dashboard uid' }, 400)
+    }
   }
   if (!target || typeof target !== 'string') {
     return c.json({ error: 'target is required' }, 400)
@@ -268,6 +287,18 @@ app.post('/api/links', async (c) => {
   if (slugErr) return c.json({ error: slugErr }, 400)
   const existing = db.prepare(`SELECT slug FROM links WHERE slug = ?`).get(slug)
   if (existing) return c.json({ error: 'slug already in use' }, 409)
+
+  // Turn the Grafana share on before the link exists. If the insert below
+  // somehow fails, the next sweep's reconcile removes the orphaned share.
+  if (type === 'grafana') {
+    try {
+      await ensureShare(target)
+      if (!label) label = await dashboardTitle(target).catch(() => undefined)
+    } catch (err) {
+      console.error('[grafana] share failed:', err)
+      return c.json({ error: (err as Error).message || 'Could not share the dashboard' }, 502)
+    }
+  }
 
   const now = Date.now()
   const ttl = ttlMinutes && ttlMinutes > 0 ? ttlMinutes : DEFAULT_TTL_MINUTES
@@ -411,6 +442,14 @@ async function resolveLink(c: any, link: LinkRow, prefix: string): Promise<Respo
   }
 
   recordVisit(c, link)
+
+  if (link.type === 'grafana') {
+    // Same badge-then-redirect page as "redirect", pointed at the live
+    // Grafana share. The share is deleted when the link goes (grafana.ts).
+    const url = shareUrlFor(link.target)
+    if (!url) return c.text('This dashboard is no longer shared.', 404)
+    return c.html(redirectBadgePage({ label: link.label, expiresAt: link.expires_at, redirectUrl: url }))
+  }
 
   if (link.type === 'redirect') {
     // Not a real 302 — an HTML page carrying just the small corner badge

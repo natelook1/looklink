@@ -31,6 +31,12 @@ when you want several links grouped under one host:
   fraction of a second, then continues to the target — no full page, no button to click.
 - **File** — upload a file, get back a link that serves it directly, no badge, no page in
   between. The one type that stays simple on purpose.
+- **Grafana** (optional) — pick a dashboard; LookLinks turns on Grafana's own shared
+  dashboard for it (read-only, no login) and sends visitors there behind the usual badge.
+  When the last link for that dashboard expires or is revoked, the share is deleted in
+  Grafana too, so the secret URL dies with the link. Only shares LookLinks created are ever
+  touched. Configure with `GRAFANA_URL`, `GRAFANA_PUBLIC_URL` and the
+  `looklinks_grafana_token` secret (see `stack/looklinks.yml`).
 
 Every link's TTL is a hard ceiling from creation. Proxy, swarm, and redirect links can
 *also* be given a shorter "expire N minutes after first opened" timer — the countdown only

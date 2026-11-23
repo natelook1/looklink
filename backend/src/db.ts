@@ -13,7 +13,7 @@ db.pragma('foreign_keys = ON')
 db.exec(`
 CREATE TABLE IF NOT EXISTS links (
   slug          TEXT PRIMARY KEY,
-  type          TEXT NOT NULL,              -- 'proxy' | 'swarm' | 'redirect' | 'file'
+  type          TEXT NOT NULL,              -- 'proxy' | 'swarm' | 'redirect' | 'file' | 'grafana' (target = dashboard uid)
   label         TEXT,                       -- optional human note, e.g. "for Alex"
   target        TEXT NOT NULL,              -- host:port (proxy) | service-name:port (swarm) | URL (redirect) | filename on disk (file)
   original_name TEXT,                       -- original uploaded filename (file type only)
@@ -54,7 +54,7 @@ try {
 
 export interface LinkRow {
   slug: string
-  type: 'proxy' | 'swarm' | 'redirect' | 'file'
+  type: 'proxy' | 'swarm' | 'redirect' | 'file' | 'grafana'
   label: string | null
   target: string
   original_name: string | null

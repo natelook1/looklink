@@ -155,6 +155,7 @@
           <option value="swarm">Proxy a Docker Swarm service</option>
           <option value="redirect">Redirect to a URL</option>
           <option value="file">Serve an uploaded file</option>
+          <option value="grafana" id="grafanaOpt" style="display:none">Share a Grafana dashboard</option>
         </select>
       </div>
       <div>
@@ -176,6 +177,7 @@
       </label>
       <input id="target" placeholder="10.0.0.20:8080">
       <select id="swarmTarget" style="display:none"></select>
+      <select id="grafanaTarget" style="display:none"></select>
       <input id="fileInput" type="file" style="display:none">
     </div>
 
@@ -244,6 +246,9 @@ async function tryUnlock(key) {
     gate.style.display = 'none';
     app.style.display = 'block';
     refresh();
+    // Show the Grafana option only if the backend has the integration configured.
+    fetch('/api/grafana-dashboards', { headers: { 'x-api-key': key } })
+      .then(r => { if (r.ok) document.getElementById('grafanaOpt').style.display = ''; }).catch(() => {});
     return true;
   }
   return false;
@@ -294,10 +299,31 @@ async function loadSwarmServices() {
   }
 }
 
+// "grafana" type: the option only appears when the backend has Grafana
+// configured (/api/grafana-dashboards answers 404 otherwise).
+const grafanaTarget = document.getElementById('grafanaTarget');
+let grafanaLoaded = false;
+async function loadGrafanaDashboards() {
+  if (grafanaLoaded) return;
+  grafanaTarget.innerHTML = '<option>Loading…</option>';
+  try {
+    const res = await fetch('/api/grafana-dashboards', { headers: { 'x-api-key': API_KEY } });
+    const list = await res.json();
+    if (!res.ok) throw new Error(list.error || 'failed');
+    grafanaTarget.innerHTML = list.length
+      ? list.map(d => `<option value="${escapeHtml(d.uid)}">${escapeHtml(d.folder ? d.folder + ' / ' : '')}${escapeHtml(d.title)}</option>`).join('')
+      : '<option value="">No dashboards found</option>';
+    grafanaLoaded = true;
+  } catch (e) {
+    grafanaTarget.innerHTML = '<option value="">Failed to load dashboards</option>';
+  }
+}
+
 typeSel.addEventListener('change', () => {
   const t = typeSel.value;
   targetInput.style.display = 'none';
   swarmTarget.style.display = 'none';
+  grafanaTarget.style.display = 'none';
   fileInput.style.display = 'none';
   swarmHint.style.display = 'none';
   pathModeRow.style.display = 'none';
@@ -313,6 +339,13 @@ typeSel.addEventListener('change', () => {
     swarmHint.style.display = 'inline-flex';
     pathModeRow.style.display = 'flex';
     loadSwarmServices();
+  } else if (t === 'grafana') {
+    targetLabel.textContent = 'Dashboard (read-only, no login, removed from Grafana when the link ends)';
+    grafanaTarget.style.display = '';
+    pathModeRow.style.display = 'flex';
+    // Dashboards are usually shared for longer than an app preview: default 1 week.
+    if (document.getElementById('ttl').value === '60') document.getElementById('ttl').value = '10080';
+    loadGrafanaDashboards();
   } else if (t === 'redirect') {
     targetLabel.textContent = 'Target URL';
     targetInput.placeholder = 'https://example.com/whatever';
@@ -359,7 +392,9 @@ document.getElementById('create').onclick = async () => {
       if (useTtlMinutes) form.append('useTtlMinutes', String(useTtlMinutes));
       res = await fetch('/api/links/upload', { method: 'POST', headers: { 'x-api-key': API_KEY }, body: form });
     } else {
-      const target = type === 'swarm' ? swarmTarget.value.trim() : targetInput.value.trim();
+      const target = type === 'swarm' ? swarmTarget.value.trim()
+        : type === 'grafana' ? grafanaTarget.value.trim()
+        : targetInput.value.trim();
       if (!target) { createErr.textContent = 'Target is required.'; return; }
       // Subdomain is the default for every non-file type; the checkbox opts
       // OUT into path mode instead of opting in.

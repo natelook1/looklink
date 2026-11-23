@@ -40,6 +40,15 @@ services:
       # Traefik runs in its own container network namespace, so 127.0.0.1
       # there means "Traefik's own container," not this host.
       - APP_HOST_IP=10.0.0.10
+      # Optional "grafana" link type (backend/src/grafana.ts): shares one dashboard
+      # through Grafana's shared-dashboards feature and removes the share when the
+      # link ends. GRAFANA_URL is how this container reaches Grafana's API;
+      # GRAFANA_PUBLIC_URL is where visitors are sent, and its /public-dashboards/,
+      # /api/public/ and /public/ paths must be reachable without your SSO (strip
+      # any auth-proxy headers on that route). Needs the looklinks_grafana_token
+      # secret below; remove these lines and that secret to disable the feature.
+      - GRAFANA_URL=http://grafana:3000
+      - GRAFANA_PUBLIC_URL=https://grafana.example.com
     ports:
       - target: 3000
         published: 3004
@@ -47,6 +56,7 @@ services:
         mode: host
     secrets:
       - looklinks_api_key
+      - looklinks_grafana_token
     volumes:
       - looklinks_data:/data
       # Bind mount to the host's real Traefik dynamic-config directory —
@@ -91,4 +101,7 @@ volumes:
 
 secrets:
   looklinks_api_key:
+    external: true
+  # Grafana service-account token for the "grafana" link type (optional).
+  looklinks_grafana_token:
     external: true

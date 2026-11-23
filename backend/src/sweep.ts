@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { db, LinkRow } from './db'
 import { removeSubdomainRoute } from './subdomain-route'
+import { reconcileShares } from './grafana'
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || '/data/uploads'
 
@@ -38,6 +39,10 @@ export function sweepExpired() {
     reap(link)
     console.log(`[sweep] reaped ${link.type} link "${link.slug}"`)
   }
+  // Grafana shares are removed out-of-band (a network call that may fail),
+  // after the link rows are gone. Runs every sweep, not only when something
+  // was reaped, so a failed delete gets retried.
+  reconcileShares().catch((e) => console.error('[grafana] reconcile failed:', e))
 }
 
 export function startSweeper(intervalMs = 30_000) {
@@ -49,5 +54,6 @@ export function revokeLink(slug: string): boolean {
   const link = db.prepare(`SELECT * FROM links WHERE slug = ?`).get(slug) as LinkRow | undefined
   if (!link) return false
   reap(link)
+  if (link.type === 'grafana') reconcileShares().catch((e) => console.error('[grafana] reconcile failed:', e))
   return true
 }
