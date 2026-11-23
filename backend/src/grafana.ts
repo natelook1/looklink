@@ -158,3 +158,38 @@ export async function reconcileShares(): Promise<void> {
     reconciling = false
   }
 }
+
+// ── Proxy mode ────────────────────────────────────────────────────────────────
+// Subdomain links serve the shared dashboard through LookLinks itself (badge,
+// access log, hidden Grafana URL) instead of redirecting to GRAFANA_PUBLIC_URL.
+// Only the share's own paths are reachable; everything else 404s, so the link
+// can't be used to browse the rest of Grafana.
+
+export const GRAFANA_HOSTPORT = GRAFANA_URL.replace(/^https?:\/\//, '')
+
+export function shareTokenFor(uid: string): string | null {
+  const row = db.prepare(`SELECT access_token FROM grafana_shares WHERE dashboard_uid = ?`).get(uid) as { access_token: string } | undefined
+  return row ? row.access_token : null
+}
+
+// Upstream path for a visitor path, or null if it isn't part of this share.
+export function grafanaProxyPath(pathname: string, accessToken: string): string | null {
+  const page = `/public-dashboards/${accessToken}`
+  if (pathname === page || pathname.startsWith(page + '/')) return pathname
+  if (pathname.startsWith(`/api/public/dashboards/${accessToken}/`) || pathname === `/api/public/dashboards/${accessToken}`) return pathname
+  if (pathname.startsWith('/public/')) return pathname   // static build assets, fonts, images
+  return null
+}
+
+// Grafana runs an auth proxy that trusts identity headers from the overlay
+// network this container sits on. A visitor's forged header must never reach
+// it, nor any credential of theirs.
+export function scrubGrafanaRequestHeaders(headers: Headers): void {
+  for (const name of [...headers.keys()]) {
+    const n = name.toLowerCase()
+    if (n.startsWith('x-authentik-') || n.startsWith('x-webauth') || n === 'x-forwarded-user'
+        || n === 'authorization' || n === 'cookie' || n === 'x-grafana-org-id' || n === 'x-grafana-device-id') {
+      headers.delete(name)
+    }
+  }
+}

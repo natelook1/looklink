@@ -13,7 +13,7 @@ import { proxyRequest } from './proxy'
 import { redirectBadgePage } from './interstitial'
 import { listSwarmServices } from './docker'
 import { writeSubdomainRoute, subdomainHost, parseSubdomainSlug } from './subdomain-route'
-import { grafanaEnabled, listDashboards, dashboardTitle, ensureShare, shareUrlFor, DASHBOARD_UID_RE } from './grafana'
+import { grafanaEnabled, listDashboards, dashboardTitle, ensureShare, shareUrlFor, DASHBOARD_UID_RE, GRAFANA_HOSTPORT, shareTokenFor, grafanaProxyPath, scrubGrafanaRequestHeaders } from './grafana'
 
 // ============================================================
 // Config
@@ -89,6 +89,7 @@ app.use('*', async (c, next) => {
   // either inflates hit counts + fires a geo lookup per asset, or (the
   // version that shipped once) drops visit-recording from this middleware
   // entirely — see git history around this file if debugging a repeat.
+  if (link.type === 'grafana') return grafanaProxy(c, link)
   if (!isProxyLike(link.type)) return resolveLink(c, link, '')
 
   const url = new URL(c.req.url)
@@ -280,7 +281,8 @@ app.post('/api/links', async (c) => {
   // admin UI's checkbox, which is framed as an opt-OUT ("use a path
   // instead"). Only an explicit `false` gets path-prefix mode; `??`, not
   // `||`, since `subdomain: false` must not fall through to the default.
-  const useSubdomain = subdomain ?? true
+  // Grafana links are always subdomain mode: Grafana's assets use absolute paths.
+  const useSubdomain = type === 'grafana' ? true : (subdomain ?? true)
 
   const slug = requestedSlug?.trim() || genSlug()
   const slugErr = validateSlug(slug)
@@ -429,6 +431,33 @@ function recordVisit(c: any, link: LinkRow) {
       db.prepare(`UPDATE links SET expires_at = ? WHERE slug = ?`).run(useDeadline, link.slug)
     }
   }
+}
+
+// Grafana links in subdomain mode: serve the shared dashboard through proxy.ts
+// (countdown badge, access log, Grafana's own URL never shown). The bare host
+// redirects to the share page so Grafana's frontend router sees its own path.
+async function grafanaProxy(c: any, link: LinkRow): Promise<Response> {
+  const accessToken = shareTokenFor(link.target)
+  if (!accessToken) return c.text('This dashboard is no longer shared.', 404)
+  const url = new URL(c.req.url)
+  const page = `/public-dashboards/${accessToken}`
+  if (url.pathname === '/') return c.redirect(page, 302)
+  const upstreamPath = grafanaProxyPath(url.pathname, accessToken)
+  if (!upstreamPath || !['GET', 'HEAD', 'POST'].includes(c.req.method)) {
+    console.warn(`[grafana-proxy] blocked ${c.req.method} ${url.pathname} on "${link.slug}"`)
+    return c.text('Not found.', 404)
+  }
+  if (url.pathname === page) recordVisit(c, link)
+  const headers = new Headers(c.req.raw.headers)
+  scrubGrafanaRequestHeaders(headers)
+  const hasBody = c.req.method === 'POST'
+  const upstreamReq = new Request(new URL(upstreamPath + url.search, c.req.url), {
+    method: c.req.method, headers,
+    body: hasBody ? c.req.raw.body : undefined,
+    // @ts-expect-error - required by undici when streaming a request body
+    duplex: hasBody ? 'half' : undefined,
+  })
+  return proxyRequest(upstreamReq, '', { ...link, target: GRAFANA_HOSTPORT })
 }
 
 // Shared by both path-prefix mode (/:slug, prefix="/<slug>") and
