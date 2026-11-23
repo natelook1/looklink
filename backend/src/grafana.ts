@@ -178,6 +178,13 @@ export function grafanaProxyPath(pathname: string, accessToken: string): string 
   if (pathname === page || pathname.startsWith(page + '/')) return pathname
   if (pathname.startsWith(`/api/public/dashboards/${accessToken}/`) || pathname === `/api/public/dashboards/${accessToken}`) return pathname
   if (pathname.startsWith('/public/')) return pathname   // static build assets, fonts, images
+  // Grafana 12+/13 frontend boot calls. Both are anonymous-safe: the flags
+  // endpoint returns the static feature-flag set, and API discovery answers
+  // 401 without a session. 404ing them makes the app fail to load
+  // ("Grafana has failed to load its application files"), seen 2026-11-22
+  // on Grafana 13.3.1.
+  if (pathname === '/ofrep/v1/evaluate/flags' || pathname.startsWith('/ofrep/v1/evaluate/flags/')) return pathname
+  if (pathname === '/apis/dashboard.grafana.app/' || pathname === '/apis/dashboard.grafana.app') return pathname
   return null
 }
 
