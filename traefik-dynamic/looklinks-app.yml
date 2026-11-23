@@ -26,9 +26,11 @@
 http:
   routers:
     looklinks-admin-router:
-      rule: "Host(`share.example.com`) && PathPrefix(`/admin`)"
+      rule: "Host(`share.example.com`) && (PathPrefix(`/admin`) || PathPrefix(`/outpost.goauthentik.io/`))"
       entryPoints: ["websecure"]
       service: looklinks-svc
+      # The Authentik login callback (/outpost.goauthentik.io/callback) must go through the
+      # forward-auth middleware too, or it falls to the public router and 404s.
       middlewares: ["authentik-fwd@docker"]
       priority: 100
 
